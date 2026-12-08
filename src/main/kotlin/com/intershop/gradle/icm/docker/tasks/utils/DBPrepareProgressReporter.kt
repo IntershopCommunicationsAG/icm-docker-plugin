@@ -8,6 +8,7 @@ import javax.management.ObjectName
 import javax.management.remote.JMXConnector
 import javax.management.remote.JMXConnectorFactory
 import javax.management.remote.JMXServiceURL
+import org.slf4j.LoggerFactory
 
 /**
  * Reads the preparation progress of the dbPrepare process running inside the container and reports it as a rendered
@@ -31,6 +32,8 @@ class DBPrepareProgressReporter(
 ) {
 
     companion object {
+        private val LOGGER = LoggerFactory.getLogger(DBPrepareProgressReporter::class.java)
+
         /**
          * Object name of the MBean exposing the progress.
          * Must be kept in sync with `PreparationProgressExecutionListener` of ICM-AS.
@@ -167,7 +170,12 @@ class DBPrepareProgressReporter(
      * that thread only re-establishes a connection while this reporter has not been stopped.
      */
     private fun releaseConnection() {
-        runCatching { connector?.close() }
+        try {
+            connector?.close()
+        } catch (e: Exception) {
+            // expected if the container has already stopped, progress reporting is best-effort only
+            LOGGER.debug("Failed to close the JMX connection to the 'dbPrepare' container.", e)
+        }
         connector = null
         connection = null
     }
@@ -183,7 +191,12 @@ class DBPrepareProgressReporter(
         )
         if (stopped) {
             // stopped while connecting, the connection would not be released by anybody else
-            runCatching { jmxConnector.close() }
+            try {
+                jmxConnector.close()
+            } catch (e: Exception) {
+                // progress reporting is best-effort only, a failed close must not affect dbPrepare
+                LOGGER.debug("Failed to close the JMX connection to the 'dbPrepare' container.", e)
+            }
             return null
         }
         connector = jmxConnector
